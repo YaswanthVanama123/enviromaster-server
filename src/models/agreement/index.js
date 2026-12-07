@@ -14,6 +14,9 @@ import SignatureRequest, {
   SIGNED_VIA,
   SIGNER_ROLE,
 } from "./SignatureRequest.model.js";
+import SavedSignature, {
+  SAVED_SIGNATURE_METHOD,
+} from "./SavedSignature.model.js";
 
 export {
   // Models
@@ -22,6 +25,7 @@ export {
   ManualUploadDocument,
   AdminHeaderDoc,
   SignatureRequest,
+  SavedSignature,
 
   // Constants
   DOCUMENT_STATUS,
@@ -33,6 +37,7 @@ export {
   SIGNATURE_METHOD,
   SIGNED_VIA,
   SIGNER_ROLE,
+  SAVED_SIGNATURE_METHOD,
 };
 
 export default {
@@ -41,4 +46,5 @@ export default {
   ManualUploadDocument,
   AdminHeaderDoc,
   SignatureRequest,
+  SavedSignature,
 };

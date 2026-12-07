@@ -26,6 +26,11 @@ import {
   signWithToken,
   declineWithToken,
 } from "../../controllers/agreement/signatureController.js";
+import {
+  listSavedSignatures,
+  createSavedSignature,
+  deleteSavedSignature,
+} from "../../controllers/agreement/savedSignatureController.js";
 
 const router = Router();
 
@@ -39,6 +44,10 @@ router.post("/public/:token/decline", declineWithToken);
 router.get("/public/:token/signed-pdf", downloadPublicSignedPdf);
 
 router.get("/", requireAuth, listSignatureRequests);
+
+router.get("/saved", requireAuth, listSavedSignatures);
+router.post("/saved", requireAuth, createSavedSignature);
+router.delete("/saved/:id", requireAuth, deleteSavedSignature);
 
 router.get("/agreement/:agreementId", requireAuth, getSignatureRequest);
 router.post("/agreement/:agreementId/sync-version", requireAuth, syncToLatestVersion);
