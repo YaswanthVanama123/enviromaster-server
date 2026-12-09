@@ -1,4 +1,5 @@
 import { sendEmail as sendEmailService, verifyEmailConfig } from '../../services/emailService.js';
+import { signatureEmailSmtp } from '../../services/agreement/signatureService.js';
 import { CustomerHeaderDoc, VersionPdf, ManualUploadDocument } from "../../models/agreement/index.js";
 import { Log } from "../../models/logging/index.js";
 import { compileCustomerHeader } from '../../services/pdfService.js';
@@ -314,7 +315,8 @@ export async function sendEmailWithPdf(req, res) {
 
 export async function verifyEmailConfiguration(req, res) {
   try {
-    const result = await verifyEmailConfig();
+    const smtp = req.query.mailbox === 'signature' ? signatureEmailSmtp() : undefined;
+    const result = await verifyEmailConfig(smtp);
 
     if (result.success) {
       return res.json(result);

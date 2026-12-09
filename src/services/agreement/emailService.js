@@ -4,24 +4,25 @@ import logger from "../../utils/logger.js";
 
 dotenv.config();
 
-let transporterInstance = null;
-let transporterCreatedAt = null;
+let transporterCache = new Map();
 const TRANSPORTER_MAX_AGE = 1000 * 60 * 30;
 
-const getTransporter = () => {
+const getTransporter = (smtp = {}) => {
+  const cacheKey = smtp.user || 'default';
   const now = Date.now();
+  const cached = transporterCache.get(cacheKey);
 
-  if (transporterInstance && transporterCreatedAt && (now - transporterCreatedAt) < TRANSPORTER_MAX_AGE) {
-    return transporterInstance;
+  if (cached && (now - cached.createdAt) < TRANSPORTER_MAX_AGE) {
+    return cached.instance;
   }
 
   const config = {
-    host: process.env.EMAIL_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.EMAIL_PORT || '587', 10),
-    secure: process.env.EMAIL_SECURE === 'true',
+    host: smtp.host || process.env.EMAIL_HOST || 'smtp.gmail.com',
+    port: parseInt(smtp.port || process.env.EMAIL_PORT || '587', 10),
+    secure: smtp.secure != null ? smtp.secure : process.env.EMAIL_SECURE === 'true',
     auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASSWORD,
+      user: smtp.user || process.env.EMAIL_USER,
+      pass: smtp.pass || process.env.EMAIL_PASSWORD,
     },
     pool: true,
     maxConnections: 5,
@@ -35,7 +36,7 @@ const getTransporter = () => {
     config.tls.rejectUnauthorized = false;
   }
 
-  if (process.env.EMAIL_SERVICE) {
+  if (!smtp.host && process.env.EMAIL_SERVICE) {
     config.service = process.env.EMAIL_SERVICE;
   }
 
@@ -49,19 +50,24 @@ const getTransporter = () => {
     user: config.auth.user ? config.auth.user.substring(0, 3) + '***' : 'not set'
   });
 
-  transporterInstance = nodemailer.createTransport(config);
-  transporterCreatedAt = now;
+  const instance = nodemailer.createTransport(config);
+  transporterCache.set(cacheKey, { instance, createdAt: now });
 
-  return transporterInstance;
+  return instance;
 };
 
 const createTransporter = getTransporter;
 
-export async function sendEmail({ to, from, subject, body, attachment, fireAndForget = false }) {
+export async function sendEmail({ to, from, subject, body, attachment, fireAndForget = false, smtp }) {
   try {
+    const smtpUser = smtp?.user || process.env.EMAIL_USER;
+    const smtpPass = smtp?.pass || process.env.EMAIL_PASSWORD;
+    const fromAddress = from || smtp?.fromAddress || process.env.EMAIL_FROM_ADDRESS;
+    const fromName = smtp?.fromName || process.env.EMAIL_FROM_NAME || 'EnviroMaster';
+
     logger.debug('⚡ [EMAIL-SERVICE] Preparing to send email:', {
       to,
-      from: from || process.env.EMAIL_FROM_ADDRESS,
+      from: fromAddress,
       subject,
       hasAttachment: !!attachment,
       fireAndForget
@@ -71,14 +77,14 @@ export async function sendEmail({ to, from, subject, body, attachment, fireAndFo
       throw new Error('Missing required fields: to and subject are required');
     }
 
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASSWORD) {
+    if (!smtpUser || !smtpPass) {
       throw new Error('Email configuration not set. Please configure EMAIL_USER and EMAIL_PASSWORD in .env file');
     }
 
-    const transporter = getTransporter();
+    const transporter = getTransporter(smtp || {});
 
     const mailOptions = {
-      from: `${process.env.EMAIL_FROM_NAME || 'EnviroMaster'} <${from || process.env.EMAIL_FROM_ADDRESS}>`,
+      from: `${fromName} <${fromAddress}>`,
       to,
       subject,
       html: body || '',
@@ -164,18 +170,21 @@ export async function sendEmail({ to, from, subject, body, attachment, fireAndFo
   }
 }
 
-export async function verifyEmailConfig() {
+export async function verifyEmailConfig(smtp) {
   try {
     logger.debug('🔍 [EMAIL-SERVICE] Verifying email configuration...');
 
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASSWORD) {
+    const smtpUser = smtp?.user || process.env.EMAIL_USER;
+    const smtpPass = smtp?.pass || process.env.EMAIL_PASSWORD;
+
+    if (!smtpUser || !smtpPass) {
       return {
         success: false,
         error: 'Email credentials not configured. Please set EMAIL_USER and EMAIL_PASSWORD in .env file'
       };
     }
 
-    const transporter = createTransporter();
+    const transporter = createTransporter(smtp || {});
     await transporter.verify();
 
     logger.debug('✅ [EMAIL-SERVICE] Email configuration verified successfully');
@@ -183,10 +192,10 @@ export async function verifyEmailConfig() {
       success: true,
       message: 'Email configuration is valid and ready to send emails',
       config: {
-        host: process.env.EMAIL_HOST,
-        port: process.env.EMAIL_PORT,
+        host: smtp?.host || process.env.EMAIL_HOST,
+        port: smtp?.port || process.env.EMAIL_PORT,
         service: process.env.EMAIL_SERVICE,
-        from: process.env.EMAIL_FROM_ADDRESS
+        from: smtp?.fromAddress || process.env.EMAIL_FROM_ADDRESS
       }
     };
 

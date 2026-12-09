@@ -677,9 +677,11 @@ export async function addSigner(req, res) {
       -1
     );
 
+    const normalizedEmail = email ? String(email).trim().toLowerCase() : "";
+
     request.signers.push({
       name: String(name).trim(),
-      email: email ? String(email).trim().toLowerCase() : "",
+      email: normalizedEmail,
       title: title ? String(title).trim() : "",
       role: role || SIGNER_ROLE.OTHER,
       placement: placement ? String(placement).trim() : "Additional Signature",
@@ -687,6 +689,8 @@ export async function addSigner(req, res) {
       status: SIGNER_STATUS.PENDING,
       addedBy: actor,
     });
+
+    const newSigner = request.signers[request.signers.length - 1];
 
     request.updatedBy = actor;
     request.recordEvent(SIGNATURE_EVENT.SIGNER_ADDED, {
@@ -696,17 +700,65 @@ export async function addSigner(req, res) {
     });
     request.recalculateStatus();
     await refreshSignedPdf(request, actor);
+
+    let inviteError = null;
+    if (normalizedEmail && request.versionId) {
+      const token = SignatureRequest.generateToken();
+      newSigner.token = token;
+      newSigner.tokenExpiresAt = SignatureRequest.tokenExpiry();
+      newSigner.invitedAt = new Date();
+      newSigner.invitedBy = actor;
+      newSigner.inviteCount = 1;
+      newSigner.status = SIGNER_STATUS.SENT;
+
+      const result = await sendSignatureInvite({
+        signer: newSigner,
+        agreementTitle: request.agreementTitle,
+        versionLabel: request.versionLabel,
+        senderName: actor,
+        token,
+        portalOrigin,
+      });
+
+      if (result?.success) {
+        request.recordEvent(SIGNATURE_EVENT.INVITE_SENT, {
+          actor,
+          signerId: newSigner._id,
+          signerName: newSigner.name,
+          detail: `Secure link emailed to ${newSigner.email}`,
+        });
+        logger.info(
+          `Signing invitation auto-sent to ${newSigner.email} for agreement ${agreementId} by ${actor}`
+        );
+      } else {
+        newSigner.token = null;
+        newSigner.tokenExpiresAt = null;
+        newSigner.invitedAt = null;
+        newSigner.invitedBy = null;
+        newSigner.inviteCount = 0;
+        newSigner.status = SIGNER_STATUS.PENDING;
+        inviteError = result?.error || "Unable to send the signing invitation";
+        logger.warn(
+          `Auto-send of signing invitation to ${newSigner.email} failed for agreement ${agreementId}: ${inviteError}`
+        );
+      }
+    }
+
+    request.recalculateStatus();
     await request.save();
 
     const pinnedVersion = await resolvePinnedVersion(request);
     const latestVersion = await resolveLatestVersion(agreementId);
 
-    res.status(201).json(
-      buildRequestResponse(request, agreement, pinnedVersion, latestVersion, {
-        includeLink: true,
-        portalOrigin,
-      })
-    );
+    const payload = buildRequestResponse(request, agreement, pinnedVersion, latestVersion, {
+      includeLink: true,
+      portalOrigin,
+    });
+    if (inviteError) {
+      payload.inviteWarning = inviteError;
+    }
+
+    res.status(201).json(payload);
   } catch (error) {
     serverError(res, error, "addSigner failed");
   }

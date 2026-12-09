@@ -97,6 +97,8 @@ import {
 import {
   exportPricingCatalog,
   exportPricingCatalogFromDb,
+  exportPricingCatalogNarrative,
+  exportPricingCatalogFromDbNarrative,
 } from "../../controllers/agreement/pricingCatalogController.js";
 
 // Agreement Commission Controller
@@ -184,6 +186,8 @@ router.get("/logs/:logId/download", downloadVersionLog);
 
 router.post("/pricing-catalog/export", exportPricingCatalog);
 router.get("/pricing-catalog/export", requireAdminAuth, exportPricingCatalogFromDb);
+router.post("/pricing-catalog/export-narrative", exportPricingCatalogNarrative);
+router.get("/pricing-catalog/export-narrative", requireAdminAuth, exportPricingCatalogFromDbNarrative);
 
 router.get("/user/commissions", requireAuth, getUserCommissions);
 router.get("/admin/commissions/employees", requireAdminAuth, getAllEmployeesCommissions);

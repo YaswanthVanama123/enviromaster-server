@@ -3019,6 +3019,100 @@ ${dataRows}
 `;
 }
 
+function _pricingCatalogSectionHeading(label) {
+  return `{\\color{emaccent}\\rule[-2pt]{3.5pt}{14pt}}\\hspace{7pt}{\\large\\bfseries\\color{emink}${label}}\\par\\nobreak\\vspace{4pt}{\\color{emborder}\\rule{\\textwidth}{0.6pt}}\\par\\vspace{12pt}\n`;
+}
+
+function _pricingCatalogDocument({ exportDate, categoryCount, totalPricingItems, currency, reportLabel, body }) {
+  const esc = latexEscape;
+  return `\\documentclass[10pt]{article}
+\\usepackage[letterpaper,margin=1.4cm]{geometry}
+\\usepackage[T1]{fontenc}
+\\usepackage{helvet}
+\\renewcommand{\\familydefault}{\\sfdefault}
+\\usepackage{xcolor}
+\\usepackage{array}
+\\usepackage{tabularx}
+\\usepackage{longtable}
+\\usepackage{colortbl}
+\\usepackage{ragged2e}
+\\usepackage{tikz}
+\\definecolor{emink}{HTML}{1F2937}
+\\definecolor{emhdr}{HTML}{A00000}
+\\definecolor{emaccent}{HTML}{C00000}
+\\definecolor{emhdracc}{HTML}{F4C9C9}
+\\definecolor{emmuted}{HTML}{6B7280}
+\\definecolor{emborder}{HTML}{E5E7EB}
+\\definecolor{emrowalt}{HTML}{FBF7F7}
+\\definecolor{emtitlebg}{HTML}{FBEAEA}
+\\setlength{\\parindent}{0pt}
+\\renewcommand{\\arraystretch}{1.5}
+\\setlength{\\tabcolsep}{8pt}
+\\pagestyle{empty}
+\\begin{document}
+
+\\noindent\\begin{tikzpicture}
+\\node[fill=emhdr, rounded corners=12pt, inner sep=20pt, minimum width=\\textwidth] {
+\\begin{minipage}[c]{\\dimexpr\\textwidth-40pt\\relax}
+\\begin{minipage}[c]{0.60\\linewidth}
+{\\fontsize{30}{32}\\selectfont\\bfseries\\color{white}Enviro-Master NVA}\\\\[5pt]
+{\\color{emhdracc}\\large ${esc(reportLabel)}}\\\\[3pt]
+{\\color{emhdracc}\\small Serving Northern Virginia}
+\\end{minipage}\\hfill
+\\begin{minipage}[c]{0.36\\linewidth}\\RaggedLeft
+{\\scriptsize\\color{emhdracc}Generated on}\\\\{\\small\\color{white}${esc(exportDate)}}\\\\[6pt]
+{\\scriptsize\\color{emhdracc}Prepared by}\\\\{\\small\\color{white}Admin}
+\\end{minipage}
+\\end{minipage}
+};
+\\end{tikzpicture}
+
+\\vspace{18pt}
+\\noindent{\\setlength{\\fboxsep}{14pt}%
+\\fcolorbox{emborder}{white}{\\parbox[c][1.5cm][c]{\\dimexpr0.32\\textwidth-2\\fboxsep-2\\fboxrule\\relax}{{\\scriptsize\\color{emmuted}Service Categories}\\\\[4pt]{\\fontsize{22}{24}\\selectfont\\bfseries\\color{emink}${categoryCount}}}}\\hfill
+\\fcolorbox{emborder}{white}{\\parbox[c][1.5cm][c]{\\dimexpr0.32\\textwidth-2\\fboxsep-2\\fboxrule\\relax}{{\\scriptsize\\color{emmuted}Pricing Items}\\\\[4pt]{\\fontsize{22}{24}\\selectfont\\bfseries\\color{emink}${totalPricingItems}}}}\\hfill
+\\fcolorbox{emborder}{white}{\\parbox[c][1.5cm][c]{\\dimexpr0.32\\textwidth-2\\fboxsep-2\\fboxrule\\relax}{{\\scriptsize\\color{emmuted}Currency}\\\\[4pt]{\\fontsize{22}{24}\\selectfont\\bfseries\\color{emink}${esc(currency)}}}}}
+
+\\vspace{26pt}
+
+${body}
+
+\\vfill
+{\\color{emborder}\\rule{\\textwidth}{0.6pt}}
+\\vspace{6pt}
+\\noindent{\\footnotesize\\bfseries\\color{emink}Enviro-Master Pricing Report}\\hfill{\\footnotesize\\color{emmuted}Confidential --- Internal Use Only}
+
+\\end{document}
+`;
+}
+
+function _buildProductFamilyCards({ catalog, esc }) {
+  if (!catalog || !Array.isArray(catalog.families)) return '';
+  return catalog.families
+    .filter(f => f.products && f.products.length > 0)
+    .map(family => {
+      const rows = family.products
+        .filter(p => p.basePrice?.amount != null)
+        .map(p => {
+          const price = `$${fmtNum(Number(p.basePrice.amount))}`;
+          const warranty = p.warrantyPricePerUnit?.amount != null
+            ? `$${fmtNum(Number(p.warrantyPricePerUnit.amount))}/${p.warrantyPricePerUnit.billingPeriod || 'mo'}`
+            : '-';
+          return [esc(p.name || ''), esc(price), esc(p.basePrice.uom || 'each'), esc(warranty)];
+        });
+      if (!rows.length) return '';
+      return _latexPricingCard({
+        title: family.label || family.key || 'Products',
+        tag: `${family.products.length} Products`,
+        headers: ['Product Name', 'Base Price', 'UOM', 'Warranty/Unit'],
+        colspec: 'p{6.6cm} >{\\RaggedLeft\\arraybackslash}p{3cm} >{\\RaggedLeft\\arraybackslash}p{3cm} >{\\RaggedLeft\\arraybackslash}p{3.2cm}',
+        rows,
+      });
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
 function _buildPricingCatalogLatex({ exportDate, services, catalog, currency }) {
   const esc = latexEscape;
   const totalPricingItems = _countPricingItems(services);
@@ -3040,38 +3134,163 @@ function _buildPricingCatalogLatex({ exportDate, services, catalog, currency }) 
     .filter(Boolean)
     .join('\n');
 
-  let productCards = '';
-  if (catalog && Array.isArray(catalog.families)) {
-    productCards = catalog.families
-      .filter(f => f.products && f.products.length > 0)
-      .map(family => {
-        const rows = family.products
-          .filter(p => p.basePrice?.amount != null)
-          .map(p => {
-            const price = `$${fmtNum(Number(p.basePrice.amount))}`;
-            const warranty = p.warrantyPricePerUnit?.amount != null
-              ? `$${fmtNum(Number(p.warrantyPricePerUnit.amount))}/${p.warrantyPricePerUnit.billingPeriod || 'mo'}`
-              : '-';
-            return [esc(p.name || ''), esc(price), esc(p.basePrice.uom || 'each'), esc(warranty)];
-          });
-        if (!rows.length) return '';
-        return _latexPricingCard({
-          title: family.label || family.key || 'Products',
-          tag: `${family.products.length} Products`,
-          headers: ['Product Name', 'Base Price', 'UOM', 'Warranty/Unit'],
-          colspec: 'p{6.6cm} >{\\RaggedLeft\\arraybackslash}p{3cm} >{\\RaggedLeft\\arraybackslash}p{3cm} >{\\RaggedLeft\\arraybackslash}p{3.2cm}',
-          rows,
-        });
-      })
-      .filter(Boolean)
-      .join('\n');
+  const productCards = _buildProductFamilyCards({ catalog, esc });
+
+  const body = `${categoryCount > 0 && serviceCards ? _pricingCatalogSectionHeading('Service Configurations') : ''}${serviceCards}${productCards ? `\n\\vspace{6pt}\n${_pricingCatalogSectionHeading('Product Catalog')}${productCards}` : ''}`;
+
+  return _pricingCatalogDocument({
+    exportDate, categoryCount, totalPricingItems, currency,
+    reportLabel: 'Service Pricing Report',
+    body,
+  });
+}
+
+// ─── Pricing Catalog PDF — example format (clean Item/Price/Comments tables) ─
+
+function _narrativeUnitPhrase(unit) {
+  if (unit === 'fixed') return '';
+  if (unit === 'x') return ' multiplier';
+  return ` per ${unit.replace('/', '')}`;
+}
+
+function _stripHtmlToText(html) {
+  if (!html || typeof html !== 'string') return '';
+  return html
+    .replace(/<li[^>]*>/gi, ' • ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|div|ul|ol)>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Like _flattenConfig but keeps "minimum" fields, merges value + unit into one
+// Price cell, and drops internal billing-cycle multipliers (4.33x/month,
+// annual multipliers, etc.) — those aren't customer-facing prices.
+// _detectUnit checks "monthly"/"annual"/"weekly" substrings before "multiplier",
+// so a key like "monthlyRecurringMultiplier" gets misclassified as /month —
+// check the key name directly instead of relying on _detectUnit's unit guess.
+function _isMultiplierKey(key) {
+  return /multiplier|factor|ratio/i.test(key);
+}
+
+function _flattenConfigForExample(obj, rows = [], depth = 0) {
+  if (depth > 2 || !obj || typeof obj !== 'object') return rows;
+  for (const [key, val] of Object.entries(obj)) {
+    if (Array.isArray(val)) continue;
+    if (_isMultiplierKey(key)) continue;
+    if (typeof val === 'number' && val > 0 && _isMonetaryKey(key)) {
+      const unit = _detectUnit(key);
+      rows.push({
+        field: _camelToLabel(key),
+        price: `${_formatConfigValue(key, val)}${_narrativeUnitPhrase(unit)}`,
+      });
+    } else if (typeof val === 'object' && val !== null) {
+      _flattenConfigForExample(val, rows, depth + 1);
+    }
+  }
+  return rows;
+}
+
+function _countExamplePricingItems(services) {
+  return services.reduce((sum, s) => sum + _flattenConfigForExample(s.config || {}).length, 0);
+}
+
+// Plain, colorless longtable — black text, light gray header and rules.
+function _latexPlainTable({ title, headers, colspec, rows }) {
+  const esc = latexEscape;
+  const headerCells = headers.map(h => `\\bfseries ${esc(h)}`).join(' & ');
+  const dataRows = rows
+    .map(cells => `${cells.join(' & ')} \\\\ \\hline`)
+    .join('\n');
+  const titleLine = title ? `\\noindent{\\large\\bfseries ${esc(title)}}\\par\\vspace{6pt}\n` : '';
+  return `${titleLine}{\\arrayrulecolor{plainrule}\\setlength{\\arrayrulewidth}{0.5pt}
+\\begin{longtable}{|${colspec}|}
+\\hline
+\\rowcolor{plainhdr}${headerCells} \\\\ \\hline
+\\endhead
+${dataRows}
+\\end{longtable}}
+\\vspace{16pt}
+`;
+}
+
+// Splits a service's rich-text description into a lead-in paragraph plus a
+// proper bulleted list of its <li> points, instead of flattening everything
+// into one dense run-on sentence — gives each service real "value prop" detail.
+function _descriptionToLatex(html, esc) {
+  if (!html || typeof html !== 'string') return '';
+  const liIndex = html.search(/<li[^>]*>/i);
+  const leadHtml = liIndex === -1 ? html : html.slice(0, liIndex);
+  const leadText = _stripHtmlToText(leadHtml);
+
+  const items = [];
+  const liRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi;
+  let match;
+  while ((match = liRegex.exec(html))) {
+    const text = _stripHtmlToText(match[1]);
+    if (text) items.push(text);
   }
 
-  const sectionHeading = label =>
-    `{\\color{emaccent}\\rule[-2pt]{3.5pt}{14pt}}\\hspace{7pt}{\\large\\bfseries\\color{emink}${label}}\\par\\nobreak\\vspace{4pt}{\\color{emborder}\\rule{\\textwidth}{0.6pt}}\\par\\vspace{12pt}\n`;
+  let out = '';
+  if (leadText) {
+    out += `{\\small\\color{plainmuted}${esc(leadText)}}\\par\\vspace{3pt}\n`;
+  }
+  if (items.length) {
+    const itemLines = items.map(t => `\\item ${esc(t)}`).join('\n');
+    out += `{\\small\\color{plainmuted}\\begin{itemize}\n${itemLines}\n\\end{itemize}}\\vspace{2pt}\n`;
+  }
+  return out;
+}
 
-  const body = `${categoryCount > 0 && serviceCards ? sectionHeading('Service Configurations') : ''}${serviceCards}${productCards ? `\n\\vspace{6pt}\n${sectionHeading('Product Catalog')}${productCards}` : ''}`;
+function _buildExampleServiceCard({ service, esc }) {
+  const rows = _flattenConfigForExample(service.config || {});
+  if (!rows.length) return '';
+  const title = service.label || service.serviceId || 'Service';
+  const heading = `\\noindent{\\large\\bfseries ${esc(title)}}\\par\\vspace{4pt}\n`;
+  const intro = _descriptionToLatex(service.description, esc);
+  const table = _latexPlainTable({
+    headers: ['Item', 'Price', 'Comments'],
+    colspec: 'p{6.8cm}|>{\\RaggedLeft\\arraybackslash}p{4.4cm}|p{3.8cm}',
+    rows: rows.map(r => [esc(r.field), esc(r.price), '']),
+  });
+  return `${heading}${intro}${table}`;
+}
 
+function _buildProductFamilyCardsPlain({ catalog, esc }) {
+  if (!catalog || !Array.isArray(catalog.families)) return '';
+  return catalog.families
+    .filter(f => f.products && f.products.length > 0)
+    .map(family => {
+      const rows = family.products
+        .filter(p => p.basePrice?.amount != null)
+        .map(p => {
+          const price = `$${fmtNum(Number(p.basePrice.amount))}`;
+          const warranty = p.warrantyPricePerUnit?.amount != null
+            ? `$${fmtNum(Number(p.warrantyPricePerUnit.amount))}/${p.warrantyPricePerUnit.billingPeriod || 'mo'}`
+            : '-';
+          return [esc(p.name || ''), esc(price), esc(p.basePrice.uom || 'each'), esc(warranty)];
+        });
+      if (!rows.length) return '';
+      return _latexPlainTable({
+        title: family.label || family.key || 'Products',
+        headers: ['Product Name', 'Base Price', 'UOM', 'Warranty/Unit'],
+        colspec: 'p{6.6cm}|>{\\RaggedLeft\\arraybackslash}p{3cm}|>{\\RaggedLeft\\arraybackslash}p{3cm}|>{\\RaggedLeft\\arraybackslash}p{3.2cm}',
+        rows,
+      });
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+function _pricingCatalogDocumentPlain({ exportDate, reportLabel, body }) {
+  const esc = latexEscape;
   return `\\documentclass[10pt]{article}
 \\usepackage[letterpaper,margin=1.4cm]{geometry}
 \\usepackage[T1]{fontenc}
@@ -3083,49 +3302,49 @@ function _buildPricingCatalogLatex({ exportDate, services, catalog, currency }) 
 \\usepackage{longtable}
 \\usepackage{colortbl}
 \\usepackage{ragged2e}
-\\definecolor{emink}{HTML}{1F2937}
-\\definecolor{emhdr}{HTML}{A00000}
-\\definecolor{emaccent}{HTML}{C00000}
-\\definecolor{emhdracc}{HTML}{F4C9C9}
-\\definecolor{emmuted}{HTML}{6B7280}
-\\definecolor{emborder}{HTML}{E5E7EB}
-\\definecolor{emrowalt}{HTML}{FBF7F7}
-\\definecolor{emtitlebg}{HTML}{FBEAEA}
+\\definecolor{plainrule}{HTML}{CCCCCC}
+\\definecolor{plainhdr}{HTML}{EDEDED}
+\\definecolor{plainmuted}{HTML}{555555}
 \\setlength{\\parindent}{0pt}
-\\renewcommand{\\arraystretch}{1.5}
+\\renewcommand{\\arraystretch}{1.4}
 \\setlength{\\tabcolsep}{8pt}
 \\pagestyle{empty}
 \\begin{document}
 
-\\noindent\\colorbox{emhdr}{\\parbox[c]{\\dimexpr\\textwidth-2\\fboxsep\\relax}{\\vspace{14pt}
-\\begin{minipage}[c]{0.60\\linewidth}
-{\\fontsize{30}{32}\\selectfont\\bfseries\\color{white}Enviro-Master NVA}\\\\[5pt]
-{\\color{emhdracc}\\large Service Pricing Report}\\\\[3pt]
-{\\color{emhdracc}\\small Serving Northern Virginia}
-\\end{minipage}\\hfill
-\\begin{minipage}[c]{0.38\\linewidth}\\RaggedLeft
-{\\scriptsize\\color{emhdracc}Generated on}\\\\{\\small\\color{white}${esc(exportDate)}}\\\\[6pt]
-{\\scriptsize\\color{emhdracc}Prepared by}\\\\{\\small\\color{white}Admin}
-\\end{minipage}
-\\vspace{14pt}}}
-
-\\vspace{18pt}
-\\noindent{\\setlength{\\fboxsep}{14pt}%
-\\fcolorbox{emborder}{white}{\\parbox[c][1.5cm][c]{\\dimexpr0.32\\textwidth-2\\fboxsep-2\\fboxrule\\relax}{{\\scriptsize\\color{emmuted}Service Categories}\\\\[4pt]{\\fontsize{22}{24}\\selectfont\\bfseries\\color{emaccent}${categoryCount}}}}\\hfill
-\\fcolorbox{emborder}{white}{\\parbox[c][1.5cm][c]{\\dimexpr0.32\\textwidth-2\\fboxsep-2\\fboxrule\\relax}{{\\scriptsize\\color{emmuted}Pricing Items}\\\\[4pt]{\\fontsize{22}{24}\\selectfont\\bfseries\\color{emaccent}${totalPricingItems}}}}\\hfill
-\\fcolorbox{emborder}{white}{\\parbox[c][1.5cm][c]{\\dimexpr0.32\\textwidth-2\\fboxsep-2\\fboxrule\\relax}{{\\scriptsize\\color{emmuted}Currency}\\\\[4pt]{\\fontsize{22}{24}\\selectfont\\bfseries\\color{emaccent}${esc(currency)}}}}}
-
-\\vspace{26pt}
+{\\fontsize{24}{26}\\selectfont\\bfseries EnviroMaster Pricing table (price list)}\\par\\vspace{2pt}
+{\\normalsize\\color{plainmuted}${esc(reportLabel)}}\\par\\vspace{2pt}
+{\\small\\color{plainmuted}Generated ${esc(exportDate)}}\\par
+\\vspace{20pt}
 
 ${body}
 
 \\vfill
-{\\color{emborder}\\rule{\\textwidth}{0.6pt}}
-\\vspace{6pt}
-\\noindent{\\footnotesize\\bfseries\\color{emaccent}Enviro-Master Pricing Report}\\hfill{\\footnotesize\\color{emmuted}Confidential --- Internal Use Only}
+{\\small\\color{plainmuted}EnviroMaster Pricing Report --- Confidential, Internal Use Only}
 
 \\end{document}
 `;
+}
+
+function _buildPricingCatalogNarrativeLatex({ exportDate, services, catalog }) {
+  const esc = latexEscape;
+
+  const serviceTables = services
+    .map(service => _buildExampleServiceCard({ service, esc }))
+    .filter(Boolean)
+    .join('\n');
+
+  const productTables = _buildProductFamilyCardsPlain({ catalog, esc });
+
+  const plainHeading = label =>
+    `{\\Large\\bfseries ${label}}\\par\\vspace{10pt}\n`;
+
+  const body = `${serviceTables ? plainHeading('Service Configurations') : ''}${serviceTables}${productTables ? `\n\\vspace{6pt}\n${plainHeading('Product Catalog')}${productTables}` : ''}`;
+
+  return _pricingCatalogDocumentPlain({
+    exportDate,
+    reportLabel: 'Service Pricing Report (Example Format)',
+    body,
+  });
 }
 
 export async function compilePricingCatalogPdf({ services = [], catalog = null } = {}) {
@@ -3139,6 +3358,19 @@ export async function compilePricingCatalogPdf({ services = [], catalog = null }
   const buffer = await remotePostPdf('pdf/compile', { template: latex });
   await tidyTempArtifacts({ purgeAll: true });
   const filename = `pricing-catalog-${new Date().toISOString().slice(0, 10)}.pdf`;
+  return { buffer, filename };
+}
+
+export async function compilePricingCatalogNarrativePdf({ services = [], catalog = null } = {}) {
+  const exportDate = new Date().toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+  });
+  const activeServices = (services || []).filter(s => s.isActive);
+  const latex = _buildPricingCatalogNarrativeLatex({ exportDate, services: activeServices, catalog });
+
+  const buffer = await remotePostPdf('pdf/compile', { template: latex });
+  await tidyTempArtifacts({ purgeAll: true });
+  const filename = `pricing-catalog-example-${new Date().toISOString().slice(0, 10)}.pdf`;
   return { buffer, filename };
 }
 
