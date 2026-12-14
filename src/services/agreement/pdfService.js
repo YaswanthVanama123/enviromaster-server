@@ -3342,7 +3342,7 @@ function _buildPricingCatalogNarrativeLatex({ exportDate, services, catalog }) {
 
   return _pricingCatalogDocumentPlain({
     exportDate,
-    reportLabel: 'Service Pricing Report (Example Format)',
+    reportLabel: 'Service Pricing Report',
     body,
   });
 }
@@ -3370,7 +3370,7 @@ export async function compilePricingCatalogNarrativePdf({ services = [], catalog
 
   const buffer = await remotePostPdf('pdf/compile', { template: latex });
   await tidyTempArtifacts({ purgeAll: true });
-  const filename = `pricing-catalog-example-${new Date().toISOString().slice(0, 10)}.pdf`;
+  const filename = `pricing-list-${new Date().toISOString().slice(0, 10)}.pdf`;
   return { buffer, filename };
 }
 
