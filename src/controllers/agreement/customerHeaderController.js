@@ -28,6 +28,7 @@ export async function compileAndStoreCustomerHeader(req, res) {
       includeProductsTable: body.includeProductsTable !== false,
       includeContractSummary: body.includeContractSummary !== false,
       commission: body.commission || null,
+      alternateLocation: body.alternateLocation || null,
     };
 
     let zohoData = {
@@ -250,6 +251,8 @@ export async function getCustomerHeaderForEdit(req, res) {
       commission: doc.payload?.commission || null,
       // Include saved account type cache for commission calculations
       accountTypeCache: doc.payload?.accountTypeCache || null,
+      // Mapbox-selected alternate location for a company not yet RouteStar-mapped
+      alternateLocation: doc.payload?.alternateLocation || null,
       zoho: doc.zoho || null,
       // Bigin connection status for commission calculations
       isConnectedToBigin,
@@ -376,6 +379,11 @@ export async function updateCustomerHeader(req, res) {
     if (body.accountTypeCache !== undefined) {
       doc.payload.accountTypeCache = body.accountTypeCache;
       logger.debug('[ACCOUNT-TYPE-SAVE] Saving accountTypeCache with keys:', body.accountTypeCache ? Object.keys(body.accountTypeCache) : 'null');
+    }
+    // Save Mapbox-selected alternate location for companies not yet mapped to RouteStar
+    if (body.alternateLocation !== undefined) {
+      doc.payload.alternateLocation = body.alternateLocation;
+      doc.markModified('payload.alternateLocation');
     }
     doc.status = newStatus;
 
