@@ -6,7 +6,7 @@
 import { getMapDistance, MapDistanceSession } from '../../services/mapDistanceScraper.js';
 import { RouteStarCustomer, CompanyMapping } from '../../models/customer/index.js';
 import { MapDistanceRecord, MapDistanceSyncJob, FREQUENCY_MAP, FREQUENCY_REVERSE_MAP, DAY_OF_WEEK_MAP, DAY_OF_WEEK_REVERSE_MAP } from '../../models/sync/index.js';
-import { getDrivingTime, buildAddressString } from '../../services/mapboxService.js';
+import { getDrivingTime, buildAddressString, reverseGeocode } from '../../services/mapboxService.js';
 import logger from "../../utils/logger.js";
 import { acquireBrowserGate } from "../../utils/browserGate.js";
 
@@ -1458,12 +1458,40 @@ export const detectAccountType = async (req, res) => {
  */
 export const detectAccountTypeWithMapbox = async (req, res) => {
   try {
-    const { biginCompanyId, frequency } = req.body;
+    const { biginCompanyId, frequency, manualLocation } = req.body;
 
     if (!biginCompanyId) {
       return res.status(400).json({
         success: false,
         error: 'biginCompanyId is required'
+      });
+    }
+
+    // New-location path: reuse the batch helper's manual-location handling for
+    // a single frequency so both endpoints behave identically.
+    if (manualLocation !== undefined && manualLocation !== null) {
+      const batchOut = await runAccountTypeBatch(
+        biginCompanyId,
+        [frequency !== undefined && frequency !== null && frequency !== '' ? parseInt(frequency, 10) : 0],
+        manualLocation
+      );
+      if (!batchOut.success) {
+        return res.json(batchOut);
+      }
+      const freqKey = Object.keys(batchOut.results)[0];
+      const detection = batchOut.results[freqKey];
+      return res.json({
+        success: true,
+        biginCompany: batchOut.biginCompany,
+        routeStarCustomer: batchOut.routeStarCustomer,
+        fromAddress: batchOut.fromAddress,
+        destinations: detection.destinations || [],
+        accountType: detection.accountType,
+        shortestDrivingTime: detection.drivingTimeMinutes,
+        nearestDestination: detection.nearestDestination,
+        reason: detection.reason,
+        thresholds: batchOut.thresholds,
+        usedManualLocation: true,
       });
     }
 
@@ -1647,7 +1675,35 @@ export const detectAccountTypeWithMapbox = async (req, res) => {
  * Detect account types for multiple frequencies in one call
  * Optimized for form filling where multiple services have different frequencies
  */
-export async function runAccountTypeBatch(biginCompanyId, frequencies) {
+/**
+ * For a manually-supplied (Mapbox Search Box-selected) location that has no
+ * RouteStar record of its own, find existing RouteStarCustomers sharing the
+ * same city or zip code — these stand in for the "nearest destinations" that
+ * MapDistanceRecord would otherwise supply for an already-mapped customer.
+ */
+async function findNearbyRouteStarCustomers({ city, postalCode }, limit = 10) {
+  const or = [];
+  if (city) {
+    or.push({ city: { $regex: new RegExp(`^${city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } });
+  }
+  if (postalCode) {
+    or.push({ zipCode: postalCode });
+  }
+  if (!or.length) return [];
+  return RouteStarCustomer.find({ $or: or }).limit(limit).lean();
+}
+
+function isValidManualLocation(manualLocation) {
+  if (!manualLocation || typeof manualLocation !== 'object') return false;
+  const { formattedAddress, lat, lng } = manualLocation;
+  return (
+    typeof formattedAddress === 'string' && formattedAddress.trim() !== '' &&
+    typeof lat === 'number' && Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
+    typeof lng === 'number' && Number.isFinite(lng) && lng >= -180 && lng <= 180
+  );
+}
+
+export async function runAccountTypeBatch(biginCompanyId, frequencies, manualLocation) {
   if (!biginCompanyId) {
     return { success: false, error: 'biginCompanyId is required', results: {} };
   }
@@ -1656,6 +1712,65 @@ export async function runAccountTypeBatch(biginCompanyId, frequencies) {
   }
 
   logger.debug(`[BATCH-DETECT] Detecting account types for ${frequencies.length} frequencies`);
+
+  // New-location path: the company has no RouteStar mapping yet, but the sales
+  // form supplied a Mapbox-selected address instead. Everything after this
+  // block reuses the exact same bucketing logic (processDistanceRecords) as
+  // the mapped-customer path below — only the source of "fromAddress" and the
+  // candidate destinations differs.
+  if (manualLocation !== undefined && manualLocation !== null) {
+    if (!isValidManualLocation(manualLocation)) {
+      return { success: false, error: 'Invalid manual location — a valid Mapbox address selection with latitude/longitude is required', results: {} };
+    }
+
+    const fromAddress = manualLocation.formattedAddress;
+    let geo = null;
+    try {
+      geo = await reverseGeocode(manualLocation.lng, manualLocation.lat);
+    } catch (geoError) {
+      logger.error('[BATCH-DETECT] Reverse geocode failed for manual location:', geoError.message);
+    }
+
+    const candidates = await findNearbyRouteStarCustomers({ city: geo?.city, postalCode: geo?.postalCode });
+    // Synthetic "distance records" so processDistanceRecords' driving-time +
+    // bucketing logic runs unchanged. distanceMiles is only used there as a
+    // Mapbox-failure fallback estimate, so a high placeholder never lets a
+    // failed lookup masquerade as the nearest destination.
+    const syntheticRecords = candidates.map(c => ({ destinationCustomerName: c.name, distanceMiles: 100 }));
+
+    const results = {};
+    for (const frequency of frequencies) {
+      const freqNum = parseInt(frequency, 10);
+      if (syntheticRecords.length === 0) {
+        results[freqNum] = {
+          accountType: 'Pit',
+          confidence: 'low',
+          reason: 'No existing RouteStar customers found near this new location',
+          drivingTimeMinutes: null,
+          nearestDestination: null,
+          usedFallback: false,
+        };
+        continue;
+      }
+      try {
+        const result = await processDistanceRecords(syntheticRecords, fromAddress);
+        results[freqNum] = { ...result, usedFallback: false };
+      } catch (freqError) {
+        logger.error(`Error processing frequency ${freqNum} for manual location:`, freqError.message);
+        results[freqNum] = { accountType: 'Pit', confidence: 'low', reason: `Error: ${freqError.message}`, drivingTimeMinutes: null, nearestDestination: null, error: freqError.message };
+      }
+    }
+
+    return {
+      success: true,
+      biginCompany: null,
+      routeStarCustomer: null,
+      fromAddress,
+      results,
+      thresholds: { bread5MaxMinutes: 5, bread15MaxMinutes: 15 },
+      usedManualLocation: true,
+    };
+  }
 
   // 1. Find mapping for Bigin company (once for all frequencies)
   const mapping = await CompanyMapping.findOne({
@@ -1750,8 +1865,8 @@ export async function runAccountTypeBatch(biginCompanyId, frequencies) {
 
 export const detectAccountTypeBatch = async (req, res) => {
   try {
-    const { biginCompanyId, frequencies } = req.body;
-    const out = await runAccountTypeBatch(biginCompanyId, frequencies);
+    const { biginCompanyId, frequencies, manualLocation } = req.body;
+    const out = await runAccountTypeBatch(biginCompanyId, frequencies, manualLocation);
     const status = !out.success && typeof out.error === 'string' && out.error.includes('is required') ? 400 : 200;
     return res.status(status).json(out);
   } catch (error) {
