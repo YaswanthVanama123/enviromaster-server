@@ -590,7 +590,7 @@ async function createDefaultDeal() {
           const dealId = response.data.data[0].details.id;
           logger.debug("✅ Deal created successfully with ID:", dealId);
 
-          process.env.ZOHO_BIGIN_WORKING_URL = createUrl.replace('/Deals', '');
+          process.env.ZOHO_BIGIN_WORKING_URL = createUrl.replace(/\/(Pipelines|Deals)$/, '');
           logger.debug(`🎯 Storing working create URL base: ${process.env.ZOHO_BIGIN_WORKING_URL}`);
 
           return {
@@ -600,7 +600,7 @@ async function createDefaultDeal() {
         }
 
         if (newDeal && (newDeal.id || newDeal.Deal_Name)) {
-          process.env.ZOHO_BIGIN_WORKING_URL = createUrl.replace('/Deals', '');
+          process.env.ZOHO_BIGIN_WORKING_URL = createUrl.replace(/\/(Pipelines|Deals)$/, '');
           logger.debug(`🎯 Storing working create URL base: ${process.env.ZOHO_BIGIN_WORKING_URL}`);
 
           return newDeal;
@@ -1443,8 +1443,8 @@ export async function runZohoDiagnostics() {
 }
 
 function getBiginBaseUrl() {
-  if (process.env.ZOHO_BIGIN_DETECTED_BASE || process.env.ZOHO_BIGIN_WORKING_URL) {
-    return process.env.ZOHO_BIGIN_DETECTED_BASE || process.env.ZOHO_BIGIN_WORKING_URL;
+  if (process.env.ZOHO_BIGIN_API_URL) {
+    return process.env.ZOHO_BIGIN_API_URL.replace(/\/+$/, '');
   }
 
   const accountsUrl = process.env.ZOHO_ACCOUNTS_BASE || ZOHO_ACCOUNTS_URL;
