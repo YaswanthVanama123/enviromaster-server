@@ -344,8 +344,6 @@ const PayloadSchema = new mongoose.Schema(
     commission: { type: CommissionSchema, default: null },
     // Account type cache for commission calculations (keyed by frequency number)
     accountTypeCache: { type: mongoose.Schema.Types.Mixed, default: null },
-    // Mapbox-selected company location for a company not yet mapped to
-    // RouteStar — persisted so a saved/reopened draft doesn't lose it.
     alternateLocation: { type: AlternateLocationSchema, default: null },
   },
   { _id: false }

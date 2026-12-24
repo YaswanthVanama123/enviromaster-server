@@ -1459,17 +1459,16 @@ export const detectAccountType = async (req, res) => {
 export const detectAccountTypeWithMapbox = async (req, res) => {
   try {
     const { biginCompanyId, frequency, manualLocation } = req.body;
+    const hasManualLocation = manualLocation !== undefined && manualLocation !== null;
 
-    if (!biginCompanyId) {
+    if (!biginCompanyId && !hasManualLocation) {
       return res.status(400).json({
         success: false,
         error: 'biginCompanyId is required'
       });
     }
 
-    // New-location path: reuse the batch helper's manual-location handling for
-    // a single frequency so both endpoints behave identically.
-    if (manualLocation !== undefined && manualLocation !== null) {
+    if (hasManualLocation) {
       const batchOut = await runAccountTypeBatch(
         biginCompanyId,
         [frequency !== undefined && frequency !== null && frequency !== '' ? parseInt(frequency, 10) : 0],
@@ -1675,12 +1674,6 @@ export const detectAccountTypeWithMapbox = async (req, res) => {
  * Detect account types for multiple frequencies in one call
  * Optimized for form filling where multiple services have different frequencies
  */
-/**
- * For a manually-supplied (Mapbox Search Box-selected) location that has no
- * RouteStar record of its own, find existing RouteStarCustomers sharing the
- * same city or zip code — these stand in for the "nearest destinations" that
- * MapDistanceRecord would otherwise supply for an already-mapped customer.
- */
 async function findNearbyRouteStarCustomers({ city, postalCode }, limit = 10) {
   const or = [];
   if (city) {
@@ -1704,7 +1697,8 @@ function isValidManualLocation(manualLocation) {
 }
 
 export async function runAccountTypeBatch(biginCompanyId, frequencies, manualLocation) {
-  if (!biginCompanyId) {
+  const hasManualLocation = manualLocation !== undefined && manualLocation !== null;
+  if (!biginCompanyId && !hasManualLocation) {
     return { success: false, error: 'biginCompanyId is required', results: {} };
   }
   if (!Array.isArray(frequencies) || frequencies.length === 0) {
@@ -1713,11 +1707,6 @@ export async function runAccountTypeBatch(biginCompanyId, frequencies, manualLoc
 
   logger.debug(`[BATCH-DETECT] Detecting account types for ${frequencies.length} frequencies`);
 
-  // New-location path: the company has no RouteStar mapping yet, but the sales
-  // form supplied a Mapbox-selected address instead. Everything after this
-  // block reuses the exact same bucketing logic (processDistanceRecords) as
-  // the mapped-customer path below — only the source of "fromAddress" and the
-  // candidate destinations differs.
   if (manualLocation !== undefined && manualLocation !== null) {
     if (!isValidManualLocation(manualLocation)) {
       return { success: false, error: 'Invalid manual location — a valid Mapbox address selection with latitude/longitude is required', results: {} };
@@ -1732,10 +1721,6 @@ export async function runAccountTypeBatch(biginCompanyId, frequencies, manualLoc
     }
 
     const candidates = await findNearbyRouteStarCustomers({ city: geo?.city, postalCode: geo?.postalCode });
-    // Synthetic "distance records" so processDistanceRecords' driving-time +
-    // bucketing logic runs unchanged. distanceMiles is only used there as a
-    // Mapbox-failure fallback estimate, so a high placeholder never lets a
-    // failed lookup masquerade as the nearest destination.
     const syntheticRecords = candidates.map(c => ({ destinationCustomerName: c.name, distanceMiles: 100 }));
 
     const results = {};

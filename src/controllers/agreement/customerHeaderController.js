@@ -251,7 +251,6 @@ export async function getCustomerHeaderForEdit(req, res) {
       commission: doc.payload?.commission || null,
       // Include saved account type cache for commission calculations
       accountTypeCache: doc.payload?.accountTypeCache || null,
-      // Mapbox-selected alternate location for a company not yet RouteStar-mapped
       alternateLocation: doc.payload?.alternateLocation || null,
       zoho: doc.zoho || null,
       // Bigin connection status for commission calculations
@@ -380,7 +379,6 @@ export async function updateCustomerHeader(req, res) {
       doc.payload.accountTypeCache = body.accountTypeCache;
       logger.debug('[ACCOUNT-TYPE-SAVE] Saving accountTypeCache with keys:', body.accountTypeCache ? Object.keys(body.accountTypeCache) : 'null');
     }
-    // Save Mapbox-selected alternate location for companies not yet mapped to RouteStar
     if (body.alternateLocation !== undefined) {
       doc.payload.alternateLocation = body.alternateLocation;
       doc.markModified('payload.alternateLocation');
