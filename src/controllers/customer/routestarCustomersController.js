@@ -139,42 +139,22 @@ export const getSyncStatus = async (req, res) => {
  */
 export const startSync = async (req, res) => {
   try {
-    if (syncStatus.isRunning) {
-      return res.status(400).json({
-        success: false,
-        error: "Sync already in progress",
-      });
+    const result = await launchCustomerSync({ startedBy: "admin" });
+
+    if (!result.ok) {
+      const status =
+        result.code === "already_running"
+          ? 400
+          : result.code === "bi_not_configured"
+          ? 503
+          : 500;
+      return res.status(status).json({ success: false, error: result.error });
     }
 
-    if (!isBiDbConfigured()) {
-      return res.status(503).json({
-        success: false,
-        error: "BI_MONGO_URI is not configured. Customers are imported from the BI database.",
-      });
-    }
-
-    // Set sync status to running
-    syncStatus = {
-      isRunning: true,
-      lastSyncAt: syncStatus.lastSyncAt,
-      lastSyncResult: null,
-      progress: 0,
-      message: "Starting sync...",
-    };
-
-    // Respond immediately
     res.json({
       success: true,
       message: "Sync started",
       data: syncStatus,
-    });
-
-    // Run scraper in background (don't await)
-    runSyncInBackground().catch((bgErr) => {
-      logger.error("Background RouteStar sync crashed:", bgErr);
-      syncStatus.isRunning = false;
-      syncStatus.lastSyncResult = "failed";
-      syncStatus.message = bgErr?.message || "Sync failed";
     });
   } catch (error) {
     logger.error("Error starting sync:", error);
@@ -186,10 +166,41 @@ export const startSync = async (req, res) => {
   }
 };
 
+export async function launchCustomerSync({ startedBy = "admin" } = {}) {
+  if (syncStatus.isRunning) {
+    return { ok: false, code: "already_running", error: "Sync already in progress" };
+  }
+
+  if (!isBiDbConfigured()) {
+    return {
+      ok: false,
+      code: "bi_not_configured",
+      error: "BI_MONGO_URI is not configured. Customers are imported from the BI database.",
+    };
+  }
+
+  syncStatus = {
+    isRunning: true,
+    lastSyncAt: syncStatus.lastSyncAt,
+    lastSyncResult: null,
+    progress: 0,
+    message: "Starting sync...",
+  };
+
+  runSyncInBackground(startedBy).catch((bgErr) => {
+    logger.error("Background RouteStar sync crashed:", bgErr);
+    syncStatus.isRunning = false;
+    syncStatus.lastSyncResult = "failed";
+    syncStatus.message = bgErr?.message || "Sync failed";
+  });
+
+  return { ok: true };
+}
+
 /**
  * Run the sync process in background
  */
-async function runSyncInBackground() {
+async function runSyncInBackground(startedBy = "admin") {
   try {
     logger.debug("🚀 Starting RouteStar customer import from the BI database...");
 
@@ -225,6 +236,20 @@ async function runSyncInBackground() {
     logger.debug(
       `✅ BI customer import completed: read ${stats.read}, mapped ${stats.mapped}, saved ${savedCount}`
     );
+
+    try {
+      const { launchMissingSync } = await import("../sync/mapDistanceController.js");
+      const distanceResult = await launchMissingSync({ startedBy: `${startedBy}:auto-distance` });
+      if (distanceResult.ok) {
+        logger.info(
+          `[RouteStar Sync] Distance backfill auto-started for ${distanceResult.totalCustomers} customer(s)`
+        );
+      } else if (distanceResult.code !== "nothing_missing") {
+        logger.warn(`[RouteStar Sync] Distance backfill not started: ${distanceResult.error}`);
+      }
+    } catch (distErr) {
+      logger.warn("[RouteStar Sync] Could not auto-start distance backfill:", distErr.message);
+    }
   } catch (error) {
     logger.error("❌ BI customer import failed:", error);
     syncStatus.isRunning = false;

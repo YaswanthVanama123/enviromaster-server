@@ -35,6 +35,12 @@ process.on('uncaughtException', (err) => {
       } catch (schedErr) {
         logger.warn('Could not start map distance scheduler:', schedErr.message);
       }
+      try {
+        const { startDailyCustomerSyncScheduler } = await import('./utils/routestarCustomerScheduler.js');
+        startDailyCustomerSyncScheduler();
+      } catch (schedErr) {
+        logger.warn('Could not start RouteStar customer scheduler:', schedErr.message);
+      }
     } else {
       logger.warn('Running without database - some features may not work');
     }
