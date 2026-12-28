@@ -20,6 +20,9 @@ import {
 
 import ZohoMapping from "./ZohoMapping.model.js";
 import ZohoUploadArchive from "./ZohoUploadArchive.model.js";
+import RouteStarCustomerSyncJob, {
+  CUSTOMER_SYNC_JOB_STATUS,
+} from "./RouteStarCustomerSyncJob.model.js";
 
 export {
   // Models
@@ -28,6 +31,7 @@ export {
   MapDistanceSyncJob,
   ZohoMapping,
   ZohoUploadArchive,
+  RouteStarCustomerSyncJob,
 
   // Constants
   SCRAPE_SESSION_STATUS,
@@ -37,6 +41,7 @@ export {
   DAY_OF_WEEK_REVERSE_MAP,
   SYNC_JOB_STATUS,
   SYNC_JOB_TYPE,
+  CUSTOMER_SYNC_JOB_STATUS,
 };
 
 export default {
@@ -45,4 +50,5 @@ export default {
   MapDistanceSyncJob,
   ZohoMapping,
   ZohoUploadArchive,
+  RouteStarCustomerSyncJob,
 };

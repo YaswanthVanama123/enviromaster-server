@@ -4,6 +4,7 @@
  */
 
 import { RouteStarCustomer } from "../../models/customer/index.js";
+import { RouteStarCustomerSyncJob } from "../../models/sync/index.js";
 import { scrapeAccountNumbers } from "../../services/routestarScraper.js";
 import {
   streamBiCustomers,
@@ -134,6 +135,19 @@ export const getSyncStatus = async (req, res) => {
   }
 };
 
+export const getSyncHistory = async (req, res) => {
+  try {
+    const history = await RouteStarCustomerSyncJob.find()
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+    res.json({ success: true, data: history });
+  } catch (error) {
+    logger.error("Error getting customer sync history:", error);
+    res.status(500).json({ success: false, error: "Failed to get sync history" });
+  }
+};
+
 /**
  * Start customer sync from RouteStar
  */
@@ -187,7 +201,13 @@ export async function launchCustomerSync({ startedBy = "admin" } = {}) {
     message: "Starting sync...",
   };
 
-  runSyncInBackground(startedBy).catch((bgErr) => {
+  const job = await RouteStarCustomerSyncJob.create({
+    status: "running",
+    startedBy,
+    startedAt: new Date(),
+  });
+
+  runSyncInBackground(startedBy, job._id).catch((bgErr) => {
     logger.error("Background RouteStar sync crashed:", bgErr);
     syncStatus.isRunning = false;
     syncStatus.lastSyncResult = "failed";
@@ -200,7 +220,7 @@ export async function launchCustomerSync({ startedBy = "admin" } = {}) {
 /**
  * Run the sync process in background
  */
-async function runSyncInBackground(startedBy = "admin") {
+async function runSyncInBackground(startedBy = "admin", jobId = null) {
   try {
     logger.debug("🚀 Starting RouteStar customer import from the BI database...");
 
@@ -237,10 +257,12 @@ async function runSyncInBackground(startedBy = "admin") {
       `✅ BI customer import completed: read ${stats.read}, mapped ${stats.mapped}, saved ${savedCount}`
     );
 
+    let distanceBackfillTotal = 0;
     try {
       const { launchMissingSync } = await import("../sync/mapDistanceController.js");
       const distanceResult = await launchMissingSync({ startedBy: `${startedBy}:auto-distance` });
       if (distanceResult.ok) {
+        distanceBackfillTotal = distanceResult.totalCustomers;
         logger.info(
           `[RouteStar Sync] Distance backfill auto-started for ${distanceResult.totalCustomers} customer(s)`
         );
@@ -250,6 +272,19 @@ async function runSyncInBackground(startedBy = "admin") {
     } catch (distErr) {
       logger.warn("[RouteStar Sync] Could not auto-start distance backfill:", distErr.message);
     }
+
+    if (jobId) {
+      await RouteStarCustomerSyncJob.findByIdAndUpdate(jobId, {
+        status: syncStatus.lastSyncResult,
+        completedAt: new Date(),
+        readCount: stats.read,
+        savedCount,
+        skippedCount: stats.skipped || 0,
+        mappedCount,
+        distanceBackfillTotal,
+        message: syncStatus.message,
+      }).catch((err) => logger.warn("Could not update sync job record:", err.message));
+    }
   } catch (error) {
     logger.error("❌ BI customer import failed:", error);
     syncStatus.isRunning = false;
@@ -257,6 +292,14 @@ async function runSyncInBackground(startedBy = "admin") {
     syncStatus.lastSyncResult = "failed";
     syncStatus.progress = 0;
     syncStatus.message = error.message || "Import failed";
+
+    if (jobId) {
+      await RouteStarCustomerSyncJob.findByIdAndUpdate(jobId, {
+        status: "failed",
+        completedAt: new Date(),
+        error: error.message || "Import failed",
+      }).catch((err) => logger.warn("Could not update sync job record:", err.message));
+    }
   }
 }
 

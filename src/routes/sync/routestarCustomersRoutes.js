@@ -8,6 +8,7 @@ import {
   getAllCustomers,
   getCustomerById,
   getSyncStatus,
+  getSyncHistory,
   startSync,
   getCustomerStats,
   getAccountNumberSyncStatus,
@@ -25,6 +26,9 @@ router.get("/stats", getCustomerStats);
 
 // Get sync status
 router.get("/sync/status", getSyncStatus);
+
+// Get past sync runs
+router.get("/sync/history", getSyncHistory);
 
 // Start sync from RouteStar
 router.post("/sync/start", startSync);
