@@ -23,6 +23,9 @@ import ZohoUploadArchive from "./ZohoUploadArchive.model.js";
 import RouteStarCustomerSyncJob, {
   CUSTOMER_SYNC_JOB_STATUS,
 } from "./RouteStarCustomerSyncJob.model.js";
+import NewLocationDetectionJob, {
+  NEW_LOCATION_JOB_STATUS,
+} from "./NewLocationDetectionJob.model.js";
 
 export {
   // Models
@@ -32,6 +35,7 @@ export {
   ZohoMapping,
   ZohoUploadArchive,
   RouteStarCustomerSyncJob,
+  NewLocationDetectionJob,
 
   // Constants
   SCRAPE_SESSION_STATUS,
@@ -42,6 +46,7 @@ export {
   SYNC_JOB_STATUS,
   SYNC_JOB_TYPE,
   CUSTOMER_SYNC_JOB_STATUS,
+  NEW_LOCATION_JOB_STATUS,
 };
 
 export default {
@@ -51,4 +56,5 @@ export default {
   ZohoMapping,
   ZohoUploadArchive,
   RouteStarCustomerSyncJob,
+  NewLocationDetectionJob,
 };

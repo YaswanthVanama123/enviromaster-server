@@ -5,7 +5,7 @@
 
 import { getMapDistance, MapDistanceSession } from '../../services/mapDistanceScraper.js';
 import { RouteStarCustomer, CompanyMapping } from '../../models/customer/index.js';
-import { MapDistanceRecord, MapDistanceSyncJob, FREQUENCY_MAP, FREQUENCY_REVERSE_MAP, DAY_OF_WEEK_MAP, DAY_OF_WEEK_REVERSE_MAP } from '../../models/sync/index.js';
+import { MapDistanceRecord, MapDistanceSyncJob, NewLocationDetectionJob, FREQUENCY_MAP, FREQUENCY_REVERSE_MAP, DAY_OF_WEEK_MAP, DAY_OF_WEEK_REVERSE_MAP } from '../../models/sync/index.js';
 import { getDrivingTime, buildAddressString, reverseGeocode } from '../../services/mapboxService.js';
 import logger from "../../utils/logger.js";
 import { acquireBrowserGate } from "../../utils/browserGate.js";
@@ -1939,6 +1939,99 @@ async function processDistanceRecords(distanceRecords, fromAddress) {
   };
 }
 
+export const startNewLocationDetection = async (req, res) => {
+  try {
+    const { manualLocation, frequencies } = req.body;
+
+    if (!isValidManualLocation(manualLocation)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid manual location — a valid Mapbox address selection with latitude/longitude is required',
+      });
+    }
+    if (!Array.isArray(frequencies) || frequencies.length === 0) {
+      return res.status(400).json({ success: false, error: 'frequencies array is required' });
+    }
+
+    const job = await NewLocationDetectionJob.create({
+      manualLocation,
+      frequencies: frequencies.map(f => parseInt(f, 10)),
+      status: 'running',
+      startedAt: new Date(),
+    });
+
+    processNewLocationDetection(job._id).catch(err => {
+      logger.error('[NEW-LOCATION-DETECT] Background job crashed:', err);
+    });
+
+    res.json({ success: true, jobId: job._id });
+  } catch (error) {
+    logger.error('Error starting new location detection:', error);
+    res.status(500).json({ success: false, error: 'Failed to start detection' });
+  }
+};
+
+export const getNewLocationDetectionStatus = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const job = await NewLocationDetectionJob.findById(jobId).lean();
+    if (!job) {
+      return res.status(404).json({ success: false, error: 'Job not found' });
+    }
+    res.json({ success: true, data: job });
+  } catch (error) {
+    logger.error('Error fetching new location detection status:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch status' });
+  }
+};
+
+async function processNewLocationDetection(jobId) {
+  const job = await NewLocationDetectionJob.findById(jobId);
+  if (!job) return;
+
+  try {
+    const fromAddress = job.manualLocation.formattedAddress;
+
+    const candidates = await RouteStarCustomer.find({
+      isActive: true,
+      address: { $exists: true, $ne: '' },
+    }).select('name').lean();
+
+    job.totalCandidates = candidates.length;
+    await job.save();
+
+    let detection;
+    if (candidates.length === 0) {
+      detection = {
+        accountType: 'Pit',
+        confidence: 'low',
+        reason: 'No existing customers found to measure distance against',
+        drivingTimeMinutes: null,
+        nearestDestination: null,
+      };
+    } else {
+      const syntheticRecords = candidates.map(c => ({ destinationCustomerName: c.name, distanceMiles: 999 }));
+      detection = await processDistanceRecords(syntheticRecords, fromAddress);
+    }
+
+    const results = {};
+    for (const freqNum of job.frequencies) {
+      results[freqNum] = detection;
+    }
+
+    job.status = 'completed';
+    job.results = results;
+    job.completedAt = new Date();
+    await job.save();
+  } catch (error) {
+    logger.error('[NEW-LOCATION-DETECT] Processing failed:', error);
+    job.status = 'failed';
+    job.error = error.message;
+    job.completedAt = new Date();
+    await job.save();
+  }
+}
+
 /**
  * GET /api/map-distance/customer-distances/:customerId
  * Get all distance records for a specific customer (for UI display)
@@ -1993,5 +2086,7 @@ export default {
   detectAccountType,
   detectAccountTypeWithMapbox,
   detectAccountTypeBatch,
-  getCustomerDistances
+  getCustomerDistances,
+  startNewLocationDetection,
+  getNewLocationDetectionStatus
 };

@@ -24,10 +24,15 @@ import {
   detectAccountType,
   detectAccountTypeWithMapbox,
   detectAccountTypeBatch,
-  getCustomerDistances
+  getCustomerDistances,
+  startNewLocationDetection,
+  getNewLocationDetectionStatus
 } from '../../controllers/sync/mapDistanceController.js';
 
 const router = express.Router();
+
+router.post('/new-location/detect', startNewLocationDetection);
+router.get('/new-location/detect/:jobId', getNewLocationDetectionStatus);
 
 // GET /api/map-distance/customers - Get all RouteStar customers for dropdown
 router.get('/customers', getRouteStarCustomers);

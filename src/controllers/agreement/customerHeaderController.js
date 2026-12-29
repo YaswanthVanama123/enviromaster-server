@@ -334,6 +334,32 @@ export async function saveAccountTypeCache(req, res) {
   }
 }
 
+export async function saveAlternateLocation(req, res) {
+  try {
+    const { id } = req.params;
+    const { alternateLocation } = req.body;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ error: "bad_request", detail: "Invalid id" });
+    }
+
+    const result = await CustomerHeaderDoc.findByIdAndUpdate(
+      id,
+      { $set: { 'payload.alternateLocation': alternateLocation || null } },
+      { new: true, select: 'payload.alternateLocation' }
+    );
+
+    if (!result) {
+      return res.status(404).json({ error: "not_found", detail: "Document not found" });
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    logger.error("saveAlternateLocation error:", err);
+    res.status(500).json({ error: "server_error", detail: err?.message || String(err) });
+  }
+}
+
 export async function updateCustomerHeader(req, res) {
   try {
     const { id } = req.params;
