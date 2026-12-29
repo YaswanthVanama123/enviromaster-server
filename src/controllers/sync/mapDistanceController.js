@@ -1866,6 +1866,7 @@ export const detectAccountTypeBatch = async (req, res) => {
 async function processDistanceRecords(distanceRecords, fromAddress) {
   let shortestDrivingTime = null;
   let shortestDestination = null;
+  let shortestDestinationAddress = null;
   const destinations = [];
 
   for (const record of distanceRecords) {
@@ -1889,12 +1890,14 @@ async function processDistanceRecords(distanceRecords, fromAddress) {
 
           destinations.push({
             destination: record.destinationCustomerName,
+            address: toAddress,
             drivingTimeMinutes: parseFloat(drivingResult.durationMinutes.toFixed(1))
           });
 
           if (shortestDrivingTime === null || drivingResult.durationMinutes < shortestDrivingTime) {
             shortestDrivingTime = drivingResult.durationMinutes;
             shortestDestination = record.destinationCustomerName;
+            shortestDestinationAddress = toAddress;
           }
         } catch (mapboxError) {
           // Try distance-based estimation as fallback
@@ -1902,6 +1905,7 @@ async function processDistanceRecords(distanceRecords, fromAddress) {
           if (shortestDrivingTime === null || estimatedTime < shortestDrivingTime) {
             shortestDrivingTime = estimatedTime;
             shortestDestination = record.destinationCustomerName;
+            shortestDestinationAddress = toAddress;
           }
         }
       }
@@ -1935,6 +1939,7 @@ async function processDistanceRecords(distanceRecords, fromAddress) {
     reason,
     drivingTimeMinutes: shortestDrivingTime ? parseFloat(shortestDrivingTime.toFixed(1)) : null,
     nearestDestination: shortestDestination,
+    nearestDestinationAddress: shortestDestinationAddress,
     destinations
   };
 }
