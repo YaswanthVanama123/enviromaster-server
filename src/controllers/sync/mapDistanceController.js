@@ -1958,9 +1958,41 @@ export const startNewLocationDetection = async (req, res) => {
       return res.status(400).json({ success: false, error: 'frequencies array is required' });
     }
 
+    const normalizedFrequencies = frequencies.map(f => parseInt(f, 10));
+    const normalizedAddress = manualLocation.formattedAddress.trim();
+
+    const cachedJob = await NewLocationDetectionJob.findOne({
+      status: 'completed',
+      'manualLocation.formattedAddress': {
+        $regex: new RegExp(`^${normalizedAddress.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      },
+    }).sort({ completedAt: -1 }).lean();
+
+    const cachedDetection = cachedJob?.results ? Object.values(cachedJob.results)[0] : null;
+
+    if (cachedDetection) {
+      const reusedResults = {};
+      normalizedFrequencies.forEach(freqNum => {
+        reusedResults[freqNum] = cachedDetection;
+      });
+
+      const reusedJob = await NewLocationDetectionJob.create({
+        manualLocation,
+        frequencies: normalizedFrequencies,
+        status: 'completed',
+        totalCandidates: cachedJob.totalCandidates,
+        results: reusedResults,
+        startedAt: new Date(),
+        completedAt: new Date(),
+      });
+
+      logger.info(`[NEW-LOCATION-DETECT] Reused cached scan for "${normalizedAddress}" from job ${cachedJob._id}`);
+      return res.json({ success: true, jobId: reusedJob._id });
+    }
+
     const job = await NewLocationDetectionJob.create({
       manualLocation,
-      frequencies: frequencies.map(f => parseInt(f, 10)),
+      frequencies: normalizedFrequencies,
       status: 'running',
       startedAt: new Date(),
     });
@@ -1987,6 +2019,68 @@ export const getNewLocationDetectionStatus = async (req, res) => {
   } catch (error) {
     logger.error('Error fetching new location detection status:', error);
     res.status(500).json({ success: false, error: 'Failed to fetch status' });
+  }
+};
+
+export const getNewLocationHistory = async (req, res) => {
+  try {
+    const history = await NewLocationDetectionJob.aggregate([
+      { $match: { status: 'completed' } },
+      { $sort: { completedAt: -1 } },
+      {
+        $group: {
+          _id: '$manualLocation.formattedAddress',
+          jobId: { $first: '$_id' },
+          manualLocation: { $first: '$manualLocation' },
+          totalCandidates: { $first: '$totalCandidates' },
+          results: { $first: '$results' },
+          completedAt: { $first: '$completedAt' },
+        },
+      },
+      { $sort: { completedAt: -1 } },
+      { $limit: 50 },
+    ]);
+
+    const data = history.map((h) => {
+      const detection = h.results ? Object.values(h.results)[0] : null;
+      return {
+        jobId: h.jobId,
+        formattedAddress: h.manualLocation?.formattedAddress || h._id,
+        lat: h.manualLocation?.lat ?? null,
+        lng: h.manualLocation?.lng ?? null,
+        totalCandidates: h.totalCandidates,
+        accountType: detection?.accountType || null,
+        nearestDestination: detection?.nearestDestination || null,
+        nearestDestinationAddress: detection?.nearestDestinationAddress || null,
+        drivingTimeMinutes: detection?.drivingTimeMinutes ?? null,
+        completedAt: h.completedAt,
+      };
+    });
+
+    res.json({ success: true, data });
+  } catch (error) {
+    logger.error('Error fetching new location history:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch new location history' });
+  }
+};
+
+export const deleteNewLocationHistory = async (req, res) => {
+  try {
+    const { formattedAddress } = req.body;
+    if (!formattedAddress || typeof formattedAddress !== 'string') {
+      return res.status(400).json({ success: false, error: 'formattedAddress is required' });
+    }
+
+    const result = await NewLocationDetectionJob.deleteMany({
+      'manualLocation.formattedAddress': {
+        $regex: new RegExp(`^${formattedAddress.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      },
+    });
+
+    res.json({ success: true, deletedCount: result.deletedCount });
+  } catch (error) {
+    logger.error('Error deleting new location history:', error);
+    res.status(500).json({ success: false, error: 'Failed to delete new location history' });
   }
 };
 
@@ -2093,5 +2187,7 @@ export default {
   detectAccountTypeBatch,
   getCustomerDistances,
   startNewLocationDetection,
-  getNewLocationDetectionStatus
+  getNewLocationDetectionStatus,
+  getNewLocationHistory,
+  deleteNewLocationHistory
 };
